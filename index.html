@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luci camera - prova Hue</title>
+<style>
+  body{font-family:-apple-system,sans-serif;background:#111;color:#eee;margin:0 auto;padding:24px;max-width:420px}
+  button{width:100%;padding:18px;margin:8px 0;font-size:18px;border:0;border-radius:14px;background:#2c2c2e;color:#eee}
+  button:disabled{opacity:.4}
+  #connetti{background:#0a84ff}
+  input{width:100%;margin:20px 0}
+  #stato{color:#aaa;min-height:3em}
+</style>
+</head>
+<body>
+<h1>Scrivania</h1>
+<button id="connetti">Connetti</button>
+<button id="accendi" disabled>Accendi</button>
+<button id="spegni" disabled>Spegni</button>
+<label>Intensità <span id="valore">50</span>%
+  <input id="luce" type="range" min="1" max="100" value="50" disabled></label>
+<p id="stato">Non connesso</p>
+<script>
+const SERVIZIO = '932c32bd-0000-47a2-835a-a8d455b859dd';
+const ACCENSIONE = '932c32bd-0002-47a2-835a-a8d455b859dd';
+const INTENSITA = '932c32bd-0003-47a2-835a-a8d455b859dd';
+const $ = id => document.getElementById(id);
+let chAcc, chInt, coda = Promise.resolve();
+
+function stato(t) { $('stato').textContent = t; }
+function abilita(si) { ['accendi', 'spegni', 'luce'].forEach(i => $(i).disabled = !si); }
+
+// I comandi Bluetooth vanno inviati uno alla volta
+function scrivi(ch, byte) {
+  coda = coda.then(() => ch.writeValue(new Uint8Array([byte])))
+             .then(() => stato('Comando inviato'))
+             .catch(e => stato('Errore: ' + e.message));
+}
+
+$('connetti').onclick = async () => {
+  if (!navigator.bluetooth) return stato('Bluetooth non disponibile: apri la pagina con Bluefy (iPhone/iPad) o Chrome (Mac).');
+  try {
+    stato('Cerco la striscia...');
+    const d = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [0xfe0f] }], optionalServices: [SERVIZIO] });
+    d.addEventListener('gattserverdisconnected', () => { abilita(false); stato('Disconnesso'); });
+    const server = await d.gatt.connect();
+    const s = await server.getPrimaryService(SERVIZIO);
+    chAcc = await s.getCharacteristic(ACCENSIONE);
+    chInt = await s.getCharacteristic(INTENSITA);
+    abilita(true);
+    stato('Connesso a ' + d.name);
+  } catch (e) { stato('Errore: ' + e.message); }
+};
+$('accendi').onclick = () => scrivi(chAcc, 1);
+$('spegni').onclick = () => scrivi(chAcc, 0);
+$('luce').oninput = () => $('valore').textContent = $('luce').value;
+$('luce').onchange = () => scrivi(chInt, Math.max(1, Math.round($('luce').value * 2.54)));
+</script>
+</body>
+</html>
