@@ -131,17 +131,20 @@ const mesh = {
   filtro: { acceptAllDevices: true, optionalServices: [TL(10)] },
   contatore: Math.floor(Math.random() * 0xfffe) + 1,
   credenziali: true,
-  async apri(server) {
+  async apri(server, segna) {
     const nome = localStorage.getItem('meshNome'), password = localStorage.getItem('meshPassword');
     if (!nome || !password) throw new Error('inserisci nome e password della rete qui sotto');
+    segna('lettura servizio');
     const s = await server.getPrimaryService(TL(10));
     this.cmd = await s.getCharacteristic(TL(12));
     const coppia = await s.getCharacteristic(TL(14));
+    segna('invio password');
     const casuale = Array.from(crypto.getRandomValues(new Uint8Array(8)));
     const chiave = [...casuale, 0, 0, 0, 0, 0, 0, 0, 0];
     const prova = await aes(chiave, xorCredenziali(nome, password));
     await coppia.writeValue(new Uint8Array([0x0c, ...casuale, ...prova.slice(0, 8)]));
     await attesa(300);
+    segna('risposta della striscia');
     const r = new Uint8Array((await coppia.readValue()).buffer);
     if (r[0] !== 0x0d) throw new Error('nome o password della rete non corretti');
     this.sk = await aes(xorCredenziali(nome, password), [...casuale, ...r.slice(1, 9)]);
@@ -168,7 +171,8 @@ function crea(luce) {
   const el = document.getElementById('modello').content.firstElementChild.cloneNode(true);
   const q = s => el.querySelector(s);
   const stato = t => q('.stato').textContent = t;
-  let dispositivo, pronta = false, accesa = false, inCorso = false;
+  let dispositivo, pronta = false, accesa = false, inCorso = false, passo = '';
+  const segna = t => { passo = t; stato(t + '...'); };
   const inAttesa = new Map();
   q('h2').textContent = luce.nome;
 
@@ -198,19 +202,21 @@ function crea(luce) {
   q('.connetti').onclick = async () => {
     if (!navigator.bluetooth) return stato('Apri la pagina con Bluefy o Chrome');
     try {
-      stato('Connessione...');
+      segna('ricerca');
       if (!dispositivo) {
         dispositivo = await navigator.bluetooth.requestDevice(luce.filtro);
         if (dispositivo.name === 'RGBW-760') throw new Error('quella non è la tua: scegli RGBW-401');
         dispositivo.addEventListener('gattserverdisconnected', () => {
-          pronta = false; stato('Disconnessa'); q('.connetti').hidden = false;
+          if (pronta) stato('Disconnessa'); pronta = false; q('.connetti').hidden = false;
         });
       }
-      mostra(await luce.apri(await dispositivo.gatt.connect()));
+      segna('collegamento');
+      const server = await dispositivo.gatt.connect();
+      mostra(await luce.apri(server, segna));
       pronta = true; q('.connetti').hidden = true; stato('Connessa');
     } catch (e) {
       if (dispositivo && dispositivo.gatt.connected) dispositivo.gatt.disconnect();
-      dispositivo = null; stato('Errore: ' + e.message);
+      dispositivo = null; stato('Errore in "' + passo + '": ' + e.message);
     }
   };
 
