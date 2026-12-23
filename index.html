@@ -162,8 +162,14 @@ const mesh = {
       ? this.cmd.writeValueWithoutResponse(pacchetto) : this.cmd.writeValue(pacchetto);
   },
   accendi(si) { return this.invia(0xd0, [si ? 1 : 0, 0, 0]); },
-  luminosita(p) { return this.invia(0xd2, [p]); },
-  colore(c) { return this.invia(0xe2, [0x04, ...c]); }
+  // Formato letto dall'app Light Mesh: rosso, verde, blu, FF. La luminosità scala i tre colori.
+  ultimo: [254, 254, 254],
+  livello: 60,
+  tinta() {
+    return this.invia(0xe2, [...this.ultimo.map(v => Math.round(Math.min(v, 254) * this.livello / 100)), 0xff]);
+  },
+  luminosita(p) { this.livello = p; return this.tinta(); },
+  colore(c) { this.ultimo = c; return this.tinta(); }
 };
 
 /* ---------- Interfaccia ---------- */
