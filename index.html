@@ -128,7 +128,7 @@ async function cifra(sk, ind, p) {
 
 const mesh = {
   nome: 'Soffitto',
-  filtro: { filters: [{ name: 'RGBW-401' }], optionalServices: [TL(10)] },
+  filtro: { acceptAllDevices: true, optionalServices: [TL(10)] },
   contatore: Math.floor(Math.random() * 0xfffe) + 1,
   credenziali: true,
   async apri(server) {
@@ -201,6 +201,7 @@ function crea(luce) {
       stato('Connessione...');
       if (!dispositivo) {
         dispositivo = await navigator.bluetooth.requestDevice(luce.filtro);
+        if (dispositivo.name === 'RGBW-760') throw new Error('quella non è la tua: scegli RGBW-401');
         dispositivo.addEventListener('gattserverdisconnected', () => {
           pronta = false; stato('Disconnessa'); q('.connetti').hidden = false;
         });
