@@ -2,61 +2,248 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Luci camera - prova Hue</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Luci</title>
 <style>
-  body{font-family:-apple-system,sans-serif;background:#111;color:#eee;margin:0 auto;padding:24px;max-width:420px}
-  button{width:100%;padding:18px;margin:8px 0;font-size:18px;border:0;border-radius:14px;background:#2c2c2e;color:#eee}
-  button:disabled{opacity:.4}
-  #connetti{background:#0a84ff}
-  input{width:100%;margin:20px 0}
-  #stato{color:#aaa;min-height:3em}
+  :root{--bg:#0b0b0d;--card:#151518;--line:#242429;--text:#f4f4f5;--muted:#8b8b93}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif}
+  main{max-width:820px;margin:0 auto;padding:32px 18px 48px}
+  h1{font-size:30px;font-weight:600;letter-spacing:-.02em;margin:0 0 20px}
+  .griglia{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .luce{--accento:#ffd9a0;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:22px}
+  header{display:flex;justify-content:space-between;align-items:center}
+  h2{font-size:19px;font-weight:600;margin:0}
+  .stato{color:var(--muted);font-size:13px;min-height:19px;margin:2px 0 0}
+  button{font:inherit;color:inherit;border:0;cursor:pointer;background:none;padding:0}
+  .connetti{border:1px solid var(--line);border-radius:99px;padding:8px 14px;font-size:13px}
+  .power{display:block;width:104px;height:104px;margin:26px auto;border-radius:50%;border:1px solid var(--line);color:var(--muted);transition:.25s}
+  .power svg{width:34px;height:34px;vertical-align:middle}
+  .power.on{background:var(--accento);color:#111;border-color:transparent;box-shadow:0 0 48px -8px var(--accento)}
+  .controlli{transition:opacity .25s}
+  .spenta .controlli{opacity:.35;pointer-events:none}
+  .etichetta{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin:18px 0 8px}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;border-radius:99px;margin:0;background:#26262b;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;border:4px solid #151518;box-shadow:0 0 0 1px #fff}
+  .tinta{background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)!important}
+  .colori{display:flex;justify-content:space-between;margin-top:14px}
+  .colori button{width:34px;height:34px;border-radius:50%;border:1px solid #ffffff22}
+  details{margin-top:18px;color:var(--muted);font-size:13px}
+  details input{width:100%;margin-top:8px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#0f0f12;color:var(--text);font-size:16px}
 </style>
 </head>
 <body>
-<h1>Scrivania</h1>
-<button id="connetti">Connetti</button>
-<button id="accendi" disabled>Accendi</button>
-<button id="spegni" disabled>Spegni</button>
-<label>Intensità <span id="valore">50</span>%
-  <input id="luce" type="range" min="1" max="100" value="50" disabled></label>
-<p id="stato">Non connesso</p>
+<main>
+  <h1>Camera</h1>
+  <div class="griglia" id="griglia"></div>
+</main>
+
+<template id="modello">
+  <section class="luce spenta">
+    <header>
+      <div><h2></h2><p class="stato">Non connessa</p></div>
+      <button class="connetti">Connetti</button>
+    </header>
+    <button class="power" aria-label="Accendi o spegni">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
+    </button>
+    <div class="controlli">
+      <div class="etichetta"><span>Luminosità</span><span class="percento">60%</span></div>
+      <input class="luminosita" type="range" min="1" max="100" value="60" aria-label="Luminosità">
+      <div class="etichetta"><span>Colore</span></div>
+      <input class="tinta" type="range" min="0" max="359" value="30" aria-label="Colore">
+      <div class="colori"></div>
+    </div>
+  </section>
+</template>
+
 <script>
-const SERVIZIO = '932c32bd-0000-47a2-835a-a8d455b859dd';
-const ACCENSIONE = '932c32bd-0002-47a2-835a-a8d455b859dd';
-const INTENSITA = '932c32bd-0003-47a2-835a-a8d455b859dd';
-const $ = id => document.getElementById(id);
-let chAcc, chInt, coda = Promise.resolve();
+const BIANCHI = [['Bianco caldo', '#ffb46b'], ['Bianco', '#ffffff']];
+const PREDEFINITI = [...BIANCHI, ['Rosso', '#ff2d20'], ['Ambra', '#ff9500'],
+  ['Verde', '#30d158'], ['Blu', '#0a5cff'], ['Viola', '#af52de']];
+const attesa = ms => new Promise(r => setTimeout(r, ms));
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 
-function stato(t) { $('stato').textContent = t; }
-function abilita(si) { ['accendi', 'spegni', 'luce'].forEach(i => $(i).disabled = !si); }
-
-// I comandi Bluetooth vanno inviati uno alla volta
-function scrivi(ch, byte) {
-  coda = coda.then(() => ch.writeValue(new Uint8Array([byte])))
-             .then(() => stato('Comando inviato'))
-             .catch(e => stato('Errore: ' + e.message));
+function daTinta(h) {
+  const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return [f(5), f(3), f(1)];
 }
 
-$('connetti').onclick = async () => {
-  if (!navigator.bluetooth) return stato('Bluetooth non disponibile: apri la pagina con Bluefy (iPhone/iPad) o Chrome (Mac).');
-  try {
-    stato('Cerco la striscia...');
-    const d = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [0xfe0f] }], optionalServices: [SERVIZIO] });
-    d.addEventListener('gattserverdisconnected', () => { abilita(false); stato('Disconnesso'); });
-    const server = await d.gatt.connect();
-    const s = await server.getPrimaryService(SERVIZIO);
-    chAcc = await s.getCharacteristic(ACCENSIONE);
-    chInt = await s.getCharacteristic(INTENSITA);
-    abilita(true);
-    stato('Connesso a ' + d.name);
-  } catch (e) { stato('Errore: ' + e.message); }
+/* ---------- Philips Hue ---------- */
+const HUE = n => `932c32bd-000${n}-47a2-835a-a8d455b859dd`;
+
+function xy([r, g, b]) {
+  [r, g, b] = [r, g, b].map(v => { v /= 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; });
+  const X = r * 0.664511 + g * 0.154324 + b * 0.162028;
+  const Y = r * 0.283881 + g * 0.668433 + b * 0.047685;
+  const Z = r * 0.000088 + g * 0.072310 + b * 0.986039;
+  const s = X + Y + Z || 1;
+  return [X / s, Y / s];
+}
+
+const hue = {
+  nome: 'Scrivania',
+  filtro: { filters: [{ services: [0xfe0f] }], optionalServices: [HUE(0)] },
+  async apri(server) {
+    const s = await server.getPrimaryService(HUE(0));
+    this.acc = await s.getCharacteristic(HUE(2));
+    this.lum = await s.getCharacteristic(HUE(3));
+    this.col = await s.getCharacteristic(HUE(5));
+    return (await this.acc.readValue()).getUint8(0) === 1;
+  },
+  accendi(si) { return this.acc.writeValue(new Uint8Array([si ? 1 : 0])); },
+  luminosita(p) { return this.lum.writeValue(new Uint8Array([Math.max(1, Math.round(p * 2.54))])); },
+  colore(c) {
+    const b = new DataView(new ArrayBuffer(4));
+    xy(c).forEach((v, i) => b.setUint16(i * 2, Math.round(v * 65535), true));
+    return this.col.writeValue(b.buffer);
+  }
 };
-$('accendi').onclick = () => scrivi(chAcc, 1);
-$('spegni').onclick = () => scrivi(chAcc, 0);
-$('luce').oninput = () => $('valore').textContent = $('luce').value;
-$('luce').onchange = () => scrivi(chInt, Math.max(1, Math.round($('luce').value * 2.54)));
+
+/* ---------- Light Mesh (Telink) ---------- */
+const TL = n => `00010203-0405-0607-0809-0a0b0c0d19${n}`;
+const INDIRIZZO = [0x2c, 0xa3, 0x04, 0x63]; // dalla scansione di RGBW-401
+const NODO = 0x0002;                         // solo la tua striscia nella rete
+
+async function aes(chiave, dati) {
+  const k = await crypto.subtle.importKey('raw', Uint8Array.from(chiave).reverse(), 'AES-CBC', false, ['encrypt']);
+  const c = await crypto.subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, k, Uint8Array.from(dati).reverse());
+  return Array.from(new Uint8Array(c, 0, 16)).reverse();
+}
+
+function xorCredenziali(nome, password) {
+  const e = new TextEncoder(), n = e.encode(nome), p = e.encode(password);
+  return Array.from({ length: 16 }, (_, i) => (n[i] || 0) ^ (p[i] || 0));
+}
+
+async function cifra(sk, ind, p) {
+  const a = await aes(sk, [...ind, 1, p[0], p[1], p[2], 15, 0, 0, 0, 0, 0, 0, 0]);
+  for (let i = 0; i < 15; i++) a[i] ^= p[i + 5];
+  const mac = await aes(sk, a);
+  p[3] = mac[0]; p[4] = mac[1];
+  const t = await aes(sk, [0, ...ind, 1, p[0], p[1], p[2], 0, 0, 0, 0, 0, 0, 0]);
+  for (let i = 0; i < 15; i++) p[i + 5] ^= t[i];
+  return p;
+}
+
+const mesh = {
+  nome: 'Soffitto',
+  filtro: { filters: [{ name: 'RGBW-401' }], optionalServices: [TL(10)] },
+  contatore: Math.floor(Math.random() * 0xfffe) + 1,
+  credenziali: true,
+  async apri(server) {
+    const nome = localStorage.getItem('meshNome'), password = localStorage.getItem('meshPassword');
+    if (!nome || !password) throw new Error('inserisci nome e password della rete qui sotto');
+    const s = await server.getPrimaryService(TL(10));
+    this.cmd = await s.getCharacteristic(TL(12));
+    const coppia = await s.getCharacteristic(TL(14));
+    const casuale = Array.from(crypto.getRandomValues(new Uint8Array(8)));
+    const chiave = [...casuale, 0, 0, 0, 0, 0, 0, 0, 0];
+    const prova = await aes(chiave, xorCredenziali(nome, password));
+    await coppia.writeValue(new Uint8Array([0x0c, ...casuale, ...prova.slice(0, 8)]));
+    await attesa(300);
+    const r = new Uint8Array((await coppia.readValue()).buffer);
+    if (r[0] !== 0x0d) throw new Error('nome o password della rete non corretti');
+    this.sk = await aes(xorCredenziali(nome, password), [...casuale, ...r.slice(1, 9)]);
+    return false;
+  },
+  async invia(comando, dati) {
+    const p = new Array(20).fill(0);
+    p[0] = this.contatore & 0xff; p[1] = this.contatore >> 8;
+    this.contatore = this.contatore % 0xffff + 1;
+    p[5] = NODO & 0xff; p[6] = NODO >> 8;
+    p[7] = comando; p[8] = 0x11; p[9] = 0x02;
+    dati.forEach((v, i) => p[10 + i] = v);
+    const pacchetto = new Uint8Array(await cifra(this.sk, INDIRIZZO, p));
+    return this.cmd.properties.writeWithoutResponse
+      ? this.cmd.writeValueWithoutResponse(pacchetto) : this.cmd.writeValue(pacchetto);
+  },
+  accendi(si) { return this.invia(0xd0, [si ? 1 : 0, 0, 0]); },
+  luminosita(p) { return this.invia(0xd2, [p]); },
+  colore(c) { return this.invia(0xe2, [0x04, ...c]); }
+};
+
+/* ---------- Interfaccia ---------- */
+function crea(luce) {
+  const el = document.getElementById('modello').content.firstElementChild.cloneNode(true);
+  const q = s => el.querySelector(s);
+  const stato = t => q('.stato').textContent = t;
+  let dispositivo, pronta = false, accesa = false, inCorso = false;
+  const inAttesa = new Map();
+  q('h2').textContent = luce.nome;
+
+  function mostra(si) {
+    accesa = si;
+    el.classList.toggle('spenta', !si);
+    q('.power').classList.toggle('on', si);
+  }
+
+  // Un comando alla volta; di un cursore conta solo l'ultimo valore
+  async function manda(tipo, valore) {
+    if (!pronta) return stato('Prima tocca Connetti');
+    inAttesa.set(tipo, valore);
+    if (inCorso) return;
+    inCorso = true;
+    try {
+      while (inAttesa.size) {
+        const [t, v] = inAttesa.entries().next().value;
+        inAttesa.delete(t);
+        await luce[t](v);
+        await attesa(80);
+      }
+    } catch (e) { inAttesa.clear(); stato('Errore: ' + e.message); }
+    inCorso = false;
+  }
+
+  q('.connetti').onclick = async () => {
+    if (!navigator.bluetooth) return stato('Apri la pagina con Bluefy o Chrome');
+    try {
+      stato('Connessione...');
+      if (!dispositivo) {
+        dispositivo = await navigator.bluetooth.requestDevice(luce.filtro);
+        dispositivo.addEventListener('gattserverdisconnected', () => {
+          pronta = false; stato('Disconnessa'); q('.connetti').hidden = false;
+        });
+      }
+      mostra(await luce.apri(await dispositivo.gatt.connect()));
+      pronta = true; q('.connetti').hidden = true; stato('Connessa');
+    } catch (e) {
+      if (dispositivo && dispositivo.gatt.connected) dispositivo.gatt.disconnect();
+      dispositivo = null; stato('Errore: ' + e.message);
+    }
+  };
+
+  q('.power').onclick = () => {
+    if (!pronta) return stato('Prima tocca Connetti');
+    mostra(!accesa); manda('accendi', accesa);
+  };
+  q('.luminosita').oninput = e => {
+    q('.percento').textContent = e.target.value + '%';
+    manda('luminosita', Number(e.target.value));
+  };
+  function colora(c) { el.style.setProperty('--accento', `rgb(${c})`); manda('colore', c); }
+  q('.controlli .tinta').oninput = e => colora(daTinta(Number(e.target.value)));
+  PREDEFINITI.forEach(([nome, hex]) => {
+    const b = document.createElement('button');
+    b.style.background = hex; b.title = nome; b.setAttribute('aria-label', nome);
+    b.onclick = () => colora(rgb(hex));
+    q('.colori').append(b);
+  });
+
+  if (luce.credenziali) {
+    const d = document.createElement('details');
+    d.innerHTML = '<summary>Rete Light Mesh</summary><input placeholder="Nome rete" autocapitalize="none" autocorrect="off"><input type="password" placeholder="Password">';
+    const [n, p] = d.querySelectorAll('input');
+    n.value = localStorage.getItem('meshNome') || '';
+    p.value = localStorage.getItem('meshPassword') || '';
+    n.onchange = () => localStorage.setItem('meshNome', n.value.trim());
+    p.onchange = () => localStorage.setItem('meshPassword', p.value);
+    d.open = !n.value;
+    el.append(d);
+  }
+  document.getElementById('griglia').append(el);
+}
+[hue, mesh].forEach(crea);
 </script>
 </body>
 </html>
