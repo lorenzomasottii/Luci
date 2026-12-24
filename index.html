@@ -150,23 +150,27 @@ const mesh = {
     this.sk = await aes(xorCredenziali(nome, password), [...casuale, ...r.slice(1, 9)]);
     return false;
   },
-  async invia(comando, dati) {
+  async invia(comando, dati, testa = [0x11, 0x02], nodo = NODO) {
     const p = new Array(20).fill(0);
     p[0] = this.contatore & 0xff; p[1] = this.contatore >> 8;
     this.contatore = this.contatore % 0xffff + 1;
-    p[5] = NODO & 0xff; p[6] = NODO >> 8;
-    p[7] = comando; p[8] = 0x11; p[9] = 0x02;
+    p[5] = nodo & 0xff; p[6] = nodo >> 8;
+    p[7] = comando; [p[8], p[9]] = testa;
     dati.forEach((v, i) => p[10 + i] = v);
     const pacchetto = new Uint8Array(await cifra(this.sk, INDIRIZZO, p));
     return this.cmd.properties.writeWithoutResponse
       ? this.cmd.writeValueWithoutResponse(pacchetto) : this.cmd.writeValue(pacchetto);
   },
   accendi(si) { return this.invia(0xd0, [si ? 1 : 0, 0, 0]); },
-  // Formato letto dall'app Light Mesh: rosso, verde, blu, FF. La luminosità scala i tre colori.
-  ultimo: [254, 254, 254],
+  // Formato letto dall'app Light Mesh: E2, 0A, rosso, verde, blu, LED bianco, FF, a tutta la rete.
+  // La luminosità scala i colori. Con il bianco puro si accende anche il LED bianco.
+  ultimo: [255, 255, 255],
   livello: 60,
   tinta() {
-    return this.invia(0xe2, [...this.ultimo.map(v => Math.round(Math.min(v, 254) * this.livello / 100)), 0xff]);
+    const scala = v => Math.round(Math.min(v, 254) * this.livello / 100);
+    const bianco = this.ultimo.every(v => v === 255) ? 254 : 0;
+    const [r, g, b] = this.ultimo.map(scala);
+    return this.invia(0xe2, [g, b, scala(bianco), 0xff], [0x0a, r], 0xffff);
   },
   luminosita(p) { this.livello = p; return this.tinta(); },
   colore(c) { this.ultimo = c; return this.tinta(); }
