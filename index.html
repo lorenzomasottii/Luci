@@ -45,8 +45,16 @@
   input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:100%;height:32px;border-radius:99px;margin:0;background:var(--campo);outline:none}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;border-radius:50%;background:#fff;border:4px solid var(--card);box-shadow:0 0 0 1px #fff}
   input.tinta{background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
-  .colori{display:flex;justify-content:space-between}
-  .colori button{width:34px;height:34px;border-radius:50%;border:1px solid #ffffff22}
+  .scorri{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:4px}
+  .scorri button{width:44px;font-size:18px;line-height:18px}
+  .colori{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+  .colori::-webkit-scrollbar{display:none}
+  .foglio{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;justify-content:space-between;gap:8px}
+  .foglio button{height:34px;border-radius:99px;border:1px solid #ffffff22}
+  .foglio.base button{width:34px}
+  .foglio:not(.base) button{flex:1}
+  .spenta .colori,.spenta .scorri{pointer-events:auto}
+  .spenta .colori button{pointer-events:none}
 
   .griglia4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
   .scelta{border:1px solid var(--line);border-radius:14px;padding:9px 2px;font-size:12px;background:var(--card)}
@@ -78,7 +86,9 @@
     .tondo{width:34px;height:34px}
     input[type=range]{height:22px}
     input[type=range]::-webkit-slider-thumb{width:22px;height:22px}
-    .colori button{width:26px;height:26px}
+    .foglio button{height:26px}
+    .foglio.base button{width:26px}
+    .scorri{margin-bottom:2px}
     .scelta{padding:6px 4px}
     #palette .scelta{padding:5px 4px}
     .avvia{padding:9px}
@@ -129,7 +139,10 @@
     <div class="controlli">
       <label class="riga"><span>Luminosità</span><input class="luminosita" type="range" min="1" max="100" value="60"><span class="percento">60%</span></label>
       <label class="riga"><span>Colore</span><input class="tinta" type="range" min="0" max="359" value="30"></label>
-      <div class="colori"></div>
+      <div>
+        <div class="scorri"><button class="prima" aria-label="Colori precedenti">‹</button><span class="tavolozza"></span><button class="dopo" aria-label="Colori successivi">›</button></div>
+        <div class="colori"></div>
+      </div>
     </div>
   </section>
 </template>
@@ -355,12 +368,27 @@ function crea(luce) {
     ferma(); ctl.manda('colore', c);
   }
   q('.controlli .tinta').oninput = e => colora(daTinta(Number(e.target.value)));
-  PREDEFINITI.forEach(([nome, hex]) => {
-    const b = document.createElement('button');
-    b.style.background = hex; b.title = nome; b.setAttribute('aria-label', nome);
-    b.onclick = () => colora(rgb(hex));
-    q('.colori').append(b);
+  // Colori scorrevoli: prima quelli base, poi un foglio per ogni combinazione
+  const fila = q('.colori');
+  const fogli = [['Base', ...PREDEFINITI], ...PALETTE.map(([n, ...tinte]) => [n, ...tinte.map(h => [n, h])]),
+    ['I tuoi', ...miei.map(h => ['Tuo colore', h])]];
+  fogli.forEach(([, ...tinte], n) => {
+    const foglio = document.createElement('div');
+    foglio.className = n ? 'foglio' : 'foglio base';
+    tinte.forEach(([nome, hex]) => {
+      const b = document.createElement('button');
+      b.style.background = hex; b.dataset.hex = hex; b.title = nome; b.setAttribute('aria-label', `${nome} ${hex}`);
+      b.onclick = () => colora(rgb(b.dataset.hex));
+      foglio.append(b);
+    });
+    fila.append(foglio);
   });
+  const foglioAttuale = () => Math.round(fila.scrollLeft / (fila.clientWidth || 1));
+  const titolo = () => q('.tavolozza').textContent = `${fogli[foglioAttuale()][0]} · ${foglioAttuale() + 1}/${fogli.length}`;
+  const vai = passo => fila.scrollTo({ left: (foglioAttuale() + passo + fogli.length) % fogli.length * fila.clientWidth, behavior: 'smooth' });
+  fila.onscroll = titolo; titolo();
+  q('.prima').onclick = () => vai(-1);
+  q('.dopo').onclick = () => vai(1);
 
   if (luce.credenziali) { q('.impostazioni').hidden = false; q('.impostazioni').onclick = apriRete; }
   $('#luci').append(el);
@@ -510,7 +538,10 @@ tuoi.className = 'scelta tuoi';
 miei.forEach((hex, i) => {
   const c = document.createElement('input');
   c.type = 'color'; c.value = hex; c.setAttribute('aria-label', 'Tuo colore ' + (i + 1));
-  c.oninput = () => { miei[i] = c.value; localStorage.setItem('animColore' + (i + 1), c.value); scegliPalette(PALETTE.length); };
+  c.oninput = () => {
+    miei[i] = c.value;
+    document.querySelectorAll('.foglio:last-child').forEach(f => { f.children[i].style.background = f.children[i].dataset.hex = c.value; });
+    localStorage.setItem('animColore' + (i + 1), c.value); scegliPalette(PALETTE.length); };
   tuoi.append(c);
 });
 tuoi.onclick = () => scegliPalette(PALETTE.length);
