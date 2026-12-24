@@ -48,13 +48,12 @@
   .colori{display:flex;justify-content:space-between}
   .colori button{width:34px;height:34px;border-radius:50%;border:1px solid #ffffff22}
 
-  .griglia3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
   .griglia4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-  .scelta{border:1px solid var(--line);border-radius:14px;padding:9px 4px;font-size:13px;background:var(--card)}
+  .scelta{border:1px solid var(--line);border-radius:14px;padding:9px 2px;font-size:12px;background:var(--card)}
   .scelta[aria-pressed=true]{border-color:var(--text);background:var(--campo)}
   .scelta i{display:block;height:10px;border-radius:99px;margin:0 8px 5px}
-  .tuoi{display:flex;align-items:center;justify-content:center;gap:6px}
-  .tuoi input{width:26px;height:26px;padding:0;border:0;background:none;border-radius:8px}
+  .tuoi{display:flex;align-items:center;justify-content:center;gap:2px}
+  .tuoi input{width:22px;height:24px;padding:0;border:0;background:none;border-radius:8px}
   #palette .scelta{padding:7px 4px}
   .spento-colore{opacity:.35;pointer-events:none}
   .avvia{background:var(--text);color:#111;border-radius:16px;padding:12px;font-weight:600}
@@ -97,8 +96,8 @@
       <h2>Animazioni</h2>
       <i class="pallino" title="Anteprima Led scrivania"></i><i class="pallino" title="Anteprima Led soffitto"></i>
     </div>
-    <div id="effetti"></div>
-    <div><p class="gruppo">Colori</p><div class="griglia3" id="palette"></div></div>
+    <div><p class="gruppo">Effetto</p><div class="griglia4" id="effetti"></div></div>
+    <div><p class="gruppo">Colori</p><div class="griglia4" id="palette"></div></div>
     <label class="riga"><span>Velocità</span><input id="velocita" type="range" min="1" max="10" value="4"></label>
     <label class="riga"><span>Luminosità</span><input id="intensita" type="range" min="5" max="100" value="70"></label>
     <button class="avvia" id="avvia">Avvia</button>
@@ -375,43 +374,63 @@ const scena = (c, l) => ({ c, l: Math.max(1, Math.round(l)) });
 // Ogni effetto restituisce [scrivania, soffitto].
 // f = cicli trascorsi, w = onda che va da 0 a 1 e ritorno, a/b = i due colori, L = luminosità
 const onda = x => (1 - Math.cos(2 * Math.PI * x)) / 2;
+// Colore alla posizione p lungo la combinazione: 0 = primo, 1 = secondo... poi ricomincia
+function lungo(colori, p) {
+  const n = colori.length, i = Math.floor(p), da = ((i % n) + n) % n;
+  return mix(colori[da], colori[(da + 1) % n], p - i);
+}
+
+// Ogni effetto restituisce [scrivania, soffitto].
+// p = posizione nella combinazione, col = i suoi colori, L = luminosità
 const EFFETTI = [
-  // Morbide
-  ['Insieme', ({ w, a, b, L }) => [scena(mix(a, b, w), L), scena(mix(a, b, w), L)]],
-  ['Scambio', ({ w, a, b, L }) => [scena(mix(a, b, w), L), scena(mix(b, a, w), L)]],
-  ['Respiro', ({ w, a, b, L }) => [scena(a, L * (.12 + .88 * w)), scena(b, L * (.12 + .88 * w))]],
-  ['Onda', ({ f, a, b, L }) => [0, .25].map(r => scena(mix(a, b, onda(f - r)), L * (.3 + .7 * onda(f - r))))],
-  // Ritmo
-  ['Altalena', ({ w, a, b, L }) => [scena(a, L * (.08 + .92 * w)), scena(b, L * (1 - .92 * w))]],
-  ['Battito', ({ f, a, b, L }) => {
-    const p = f % 1, l = L * (p < .12 || (p > .22 && p < .34) ? 1 : .15);
-    return [scena(a, l), scena(b, l)];
+  // Il soffitto segue la scrivania, con la luce che sale e scende
+  ['Onda', ({ p, col, L }) => [0, .5].map(r => scena(lungo(col, p - r), L * (.35 + .65 * onda((p - r) / 1.5))))],
+  // I colori scorrono continui, il soffitto un colore avanti
+  ['Flusso', ({ p, col, L }) => [scena(lungo(col, p), L), scena(lungo(col, p + 1), L)]],
+  // Le due luci percorrono la combinazione in versi opposti
+  ['Incrocio', ({ p, col, L }) => [scena(lungo(col, p), L), scena(lungo(col, col.length - 1 - p), L)]],
+  // Ogni colore resta fermo un momento, poi sfuma nel successivo
+  ['Dissolvenza', ({ p, col, L }) => {
+    const t = Math.min(1, Math.max(0, (p % 1 - .5) * 2)), q = Math.floor(p) + t * t * (3 - 2 * t);
+    return [scena(lungo(col, q), L), scena(lungo(col, q + 1), L)];
   }],
-  ['Scatto', ({ f, a, b, L }) => (Math.floor(f * 2) % 2 ? [b, a] : [a, b]).map(c => scena(c, L))],
-  ['Festa', ({ f, L }) => {
-    const h = Math.floor(f * 6) * 137 % 360; // un colore nuovo a ogni passo
-    return [scena(daTinta(h), L), scena(daTinta((h + 120) % 360), L)];
-  }, 'senzaColori'],
-  // Atmosfera
-  ['Candela', ({ a, b, L }) => [0, 1].map(() => scena(mix(a, b, Math.random()), L * (.55 + .45 * Math.random())))],
-  ['Aurora', ({ f, a, b, L }) => [
-    scena(mix(a, b, onda(f)), L * (.5 + .5 * onda(f * 1.7))),
-    scena(mix(b, a, onda(f * .6)), L * (.5 + .5 * onda(f * 1.3 + .5)))
+  // La luce passa dolcemente da un led all'altro
+  ['Marea', ({ p, col, L }) => [
+    scena(lungo(col, p / 2), L * (.15 + .85 * onda(p / 2))),
+    scena(lungo(col, p / 2 + 1), L * (1 - .85 * onda(p / 2)))
   ]],
-  ['Temporale', ({ a, b, L }) => [a, b].map(c => Math.random() < .05 ? scena([210, 225, 255], L) : scena(c, L * .2))],
-  ['Arcobaleno', ({ f, L }) => [scena(daTinta(f * 360 % 360), L), scena(daTinta((f * 360 + 180) % 360), L)], 'senzaColori']
+  // I due led si accendono e si affievoliscono insieme, cambiando colore a ogni respiro
+  ['Respiro', ({ p, col, L }) => [0, 1].map(r => scena(lungo(col, Math.floor(p / 2) + r), L * (.05 + .95 * onda(p / 2))))],
+  // Sfumature lente e irregolari
+  ['Aurora', ({ p, col, L }) => [
+    scena(lungo(col, p * .7 + .6 * Math.sin(p * 1.3)), L * (.55 + .45 * onda(p * .43))),
+    scena(lungo(col, p * .5 + 1.5 + .6 * Math.sin(p * .9)), L * (.55 + .45 * onda(p * .31 + .5)))
+  ]],
+  ['Arcobaleno', ({ p, L }) => [0, 90].map(r => scena(daTinta((p * 60 + r) % 360), L)), 'senzaColori']
 ];
-const GRUPPI = ['Morbide', 'Ritmo', 'Atmosfera']; // 4 effetti ciascuno
 const PALETTE = [
-  ['Tramonto', '#ff2d20', '#ff9500'], ['Oceano', '#0a5cff', '#00e0c6'],
-  ['Neon', '#ff1a8c', '#5a2cff'], ['Foresta', '#14c840', '#c8ff00'],
-  ['Cinema', '#ff7a00', '#0a5cff']
+  ['Tramonto', '#ff1e3c', '#ff5a00', '#ffaa00', '#b4147a'],
+  ['Oceano', '#0028ff', '#0090ff', '#00e0c6'],
+  ['Neon', '#ff1a8c', '#5a2cff', '#00d4ff'],
+  ['Foresta', '#006e28', '#14c840', '#c8ff00'],
+  ['Cinema', '#ff7a00', '#0a5cff'],
+  ['Boreale', '#00ff85', '#00c8d7', '#3c46ff', '#a028ff'],
+  ['Lava', '#ff0000', '#ff4600', '#ff9600', '#96000a'],
+  ['Galassia', '#14006e', '#5a14dc', '#c81eb4', '#0046ff'],
+  ['Sakura', '#ff2d78', '#ff78aa', '#ffb4a0', '#c850ff'],
+  ['Laguna', '#00ffa0', '#00b4ff', '#0050c8'],
+  ['Caramella', '#ff3296', '#ffbe00', '#00dcff', '#96ff32'],
+  ['Ghiaccio', '#d2f0ff', '#50b4ff', '#1450ff'],
+  ['Autunno', '#c81e00', '#ff7800', '#ffc800', '#647800'],
+  ['Cyber', '#fcee09', '#ff003c', '#00f0ff'],
+  ['Ametista', '#3c0096', '#8c32ff', '#ff50dc']
 ];
 
 const salvato = (chiave, base) => localStorage.getItem(chiave) || base;
-let effetto = Math.max(0, EFFETTI.findIndex(e => e[0] === salvato('animNome', 'Scambio')));
-let palette = Math.min(Number(salvato('animPalette', 2)), PALETTE.length); // PALETTE.length = i tuoi colori
-let miei = [salvato('animColore1', '#ff1a8c'), salvato('animColore2', '#00e0c6')];
+let effetto = Math.max(0, EFFETTI.findIndex(e => e[0] === salvato('animNome', 'Onda')));
+let palette = PALETTE.findIndex(x => x[0] === salvato('animTinte', 'Boreale'));
+if (palette < 0) palette = PALETTE.length; // i tuoi colori
+let miei = [salvato('animColore1', '#ff1a8c'), salvato('animColore2', '#00e0c6'), salvato('animColore3', '#5a2cff')];
 let corsa = 0, attiva = false, schermo = null;
 
 const luci = [hue, mesh].map(crea);
@@ -424,7 +443,7 @@ function aggiornaNota() {
     : `${mancanti[0]} non connessa`;
 }
 
-const coppia = () => (palette < PALETTE.length ? PALETTE[palette].slice(1) : miei).map(rgb);
+const colori = () => (palette < PALETTE.length ? PALETTE[palette].slice(1) : miei).map(rgb);
 
 async function anima(id) {
   let f = 0, prima = performance.now();
@@ -432,8 +451,7 @@ async function anima(id) {
     const ora = performance.now();
     const periodo = 20 * 0.1 ** (($('#velocita').value - 1) / 9); // da 20 a 2 secondi
     f += (ora - prima) / 1000 / periodo; prima = ora;
-    const [a, b] = coppia();
-    const scene = EFFETTI[effetto][1]({ f, w: (1 - Math.cos(2 * Math.PI * f)) / 2, a, b, L: Number($('#intensita').value) });
+    const scene = EFFETTI[effetto][1]({ p: f * 2, col: colori(), L: Number($('#intensita').value) });
     scene.forEach(({ c, l }, i) => {
       pallini[i].style.setProperty('--c', `rgb(${c})`);
       pallini[i].style.setProperty('--o', .25 + .75 * l / 100);
@@ -469,27 +487,21 @@ function scegli(bottoni, indice) {
 }
 const bottoniEffetti = () => [...document.querySelectorAll('#effetti button')];
 
-GRUPPI.forEach((gruppo, g) => {
-  const blocco = document.createElement('div');
-  blocco.style.marginTop = g ? '10px' : '0';
-  blocco.innerHTML = `<p class="gruppo">${gruppo}</p><div class="griglia4"></div>`;
-  EFFETTI.slice(g * 4, g * 4 + 4).forEach(([nome], j) => {
-    const i = g * 4 + j, b = document.createElement('button');
-    b.className = 'scelta'; b.textContent = nome;
-    b.onclick = () => { effetto = i; localStorage.setItem('animNome', nome); scegli(bottoniEffetti(), i); };
-    blocco.lastElementChild.append(b);
-  });
-  $('#effetti').append(blocco);
+EFFETTI.forEach(([nome], i) => {
+  const b = document.createElement('button');
+  b.className = 'scelta'; b.textContent = nome;
+  b.onclick = () => { effetto = i; localStorage.setItem('animNome', nome); scegli(bottoniEffetti(), i); };
+  $('#effetti').append(b);
 });
 
-const sfumatura = (a, b) => `linear-gradient(90deg,${a},${b})`;
+const sfumatura = tinte => `linear-gradient(90deg,${tinte})`;
 function scegliPalette(i) {
-  palette = i; localStorage.setItem('animPalette', i); scegli([...$('#palette').children], i);
+  palette = i; localStorage.setItem('animTinte', PALETTE[i]?.[0] ?? 'Tuoi'); scegli([...$('#palette').children], i);
 }
-PALETTE.forEach(([nome, a, b], i) => {
+PALETTE.forEach(([nome, ...tinte], i) => {
   const el = document.createElement('button');
   el.className = 'scelta';
-  el.innerHTML = `<i style="background:${sfumatura(a, b)}"></i>${nome}`;
+  el.innerHTML = `<i style="background:${sfumatura(tinte)}"></i>${nome}`;
   el.onclick = () => scegliPalette(i);
   $('#palette').append(el);
 });
