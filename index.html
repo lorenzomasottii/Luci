@@ -45,17 +45,12 @@
   input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:100%;height:32px;border-radius:99px;margin:0;background:var(--campo);outline:none}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;border-radius:50%;background:#fff;border:4px solid var(--card);box-shadow:0 0 0 1px #fff}
   input.tinta{background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
-  .scorri{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:4px}
-  .scorri button{width:44px;font-size:18px;line-height:18px}
-  .colori{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+  .colori{display:flex;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0;scrollbar-width:none}
   .colori::-webkit-scrollbar{display:none}
-  .foglio{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;justify-content:space-between;gap:8px}
-  .foglio button{height:34px;border-radius:99px;border:1px solid #ffffff22}
-  .foglio.base button{width:34px}
-  .foglio:not(.base) button{flex:1}
-  .spenta .colori,.spenta .scorri{pointer-events:auto}
+  .colori button{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid #ffffff22}
+  .spenta .colori{pointer-events:auto}
   .spenta .colori button{pointer-events:none}
-
+  .griglia3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .griglia4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
   .scelta{border:1px solid var(--line);border-radius:14px;padding:9px 2px;font-size:12px;background:var(--card)}
   .scelta[aria-pressed=true]{border-color:var(--text);background:var(--campo)}
@@ -86,9 +81,7 @@
     .tondo{width:34px;height:34px}
     input[type=range]{height:22px}
     input[type=range]::-webkit-slider-thumb{width:22px;height:22px}
-    .foglio button{height:26px}
-    .foglio.base button{width:26px}
-    .scorri{margin-bottom:2px}
+    .colori button{width:28px;height:28px}
     .scelta{padding:6px 4px}
     #palette .scelta{padding:5px 4px}
     .avvia{padding:9px}
@@ -106,6 +99,7 @@
       <h2>Animazioni</h2>
       <i class="pallino" title="Anteprima Led scrivania"></i><i class="pallino" title="Anteprima Led soffitto"></i>
     </div>
+    <div><p class="gruppo">Dove</p><div class="griglia3" id="bersaglio"></div></div>
     <div><p class="gruppo">Effetto</p><div class="griglia4" id="effetti"></div></div>
     <div><p class="gruppo">Colori</p><div class="griglia4" id="palette"></div></div>
     <label class="riga"><span>Velocità</span><input id="velocita" type="range" min="1" max="10" value="4"></label>
@@ -139,10 +133,7 @@
     <div class="controlli">
       <label class="riga"><span>Luminosità</span><input class="luminosita" type="range" min="1" max="100" value="60"><span class="percento">60%</span></label>
       <label class="riga"><span>Colore</span><input class="tinta" type="range" min="0" max="359" value="30"></label>
-      <div>
-        <div class="scorri"><button class="prima" aria-label="Colori precedenti">‹</button><span class="tavolozza"></span><button class="dopo" aria-label="Colori successivi">›</button></div>
-        <div class="colori"></div>
-      </div>
+      <div class="colori"></div>
     </div>
   </section>
 </template>
@@ -334,17 +325,15 @@ function crea(luce) {
     try {
       segna('ricerca');
       if (!dispositivo) {
-        dispositivo = await navigator.bluetooth.requestDevice(luce.filtro);
-        if (dispositivo.name === 'RGBW-760') throw new Error('quella non è la tua: scegli RGBW-401');
-        dispositivo.addEventListener('gattserverdisconnected', () => {
-          if (ctl.pronta) stato('Disconnessa');
-          ctl.pronta = false; q('.connetti').hidden = false; aggiornaNota();
-        });
+        const scelto = await navigator.bluetooth.requestDevice(luce.filtro);
+        if (scelto.name === 'RGBW-760') throw new Error('quella non è la tua: scegli RGBW-401');
+        usa(scelto);
       }
       segna('collegamento');
       const server = await dispositivo.gatt.connect();
       ctl.mostra(await luce.apri(server, segna));
       ctl.pronta = true; q('.connetti').hidden = true; stato('Connessa');
+      localStorage.setItem('disp ' + luce.nome, dispositivo.id);
     } catch (e) {
       if (dispositivo && dispositivo.gatt.connected) dispositivo.gatt.disconnect();
       dispositivo = null; stato('Errore in "' + passo + '": ' + e.message, true);
@@ -353,42 +342,48 @@ function crea(luce) {
   };
   q('.connetti').onclick = ctl.connetti;
 
+  function usa(d) {
+    dispositivo = d;
+    d.addEventListener('gattserverdisconnected', () => {
+      if (ctl.pronta) stato('Disconnessa');
+      ctl.pronta = false; q('.connetti').hidden = false; aggiornaNota();
+      if (!document.hidden) setTimeout(ctl.riprendi, 1000);
+    });
+  }
+  // Ricollega senza toccare Connetti, se il browser lo permette
+  ctl.riprendi = async () => {
+    if (ctl.pronta || inCorso) return;
+    try {
+      const id = localStorage.getItem('disp ' + luce.nome);
+      if (!dispositivo && id && navigator.bluetooth?.getDevices) {
+        const noto = (await navigator.bluetooth.getDevices()).find(d => d.id === id);
+        if (noto) usa(noto);
+      }
+    } catch { return; /* resta il tasto Connetti */ }
+    if (dispositivo) await ctl.connetti();
+  };
+
   q('.power').onclick = () => {
     if (!ctl.pronta) return stato('Prima tocca Connetti');
-    ferma();
+    interrompi(ctl);
     ctl.mostra(!ctl.accesa); ctl.manda('accendi', ctl.accesa);
   };
   q('.luminosita').oninput = e => {
     ctl.livello = Number(e.target.value);
     q('.percento').textContent = ctl.livello + '%';
-    ferma(); ctl.manda('luminosita', ctl.livello);
+    interrompi(ctl); ctl.manda('luminosita', ctl.livello);
   };
   function colora(c) {
     ctl.colore = c; el.style.setProperty('--accento', `rgb(${c})`);
-    ferma(); ctl.manda('colore', c);
+    interrompi(ctl); ctl.manda('colore', c);
   }
   q('.controlli .tinta').oninput = e => colora(daTinta(Number(e.target.value)));
-  // Colori scorrevoli: prima quelli base, poi un foglio per ogni combinazione
-  const fila = q('.colori');
-  const fogli = [['Base', ...PREDEFINITI], ...PALETTE.map(([n, ...tinte]) => [n, ...tinte.map(h => [n, h])]),
-    ['I tuoi', ...miei.map(h => ['Tuo colore', h])]];
-  fogli.forEach(([, ...tinte], n) => {
-    const foglio = document.createElement('div');
-    foglio.className = n ? 'foglio' : 'foglio base';
-    tinte.forEach(([nome, hex]) => {
-      const b = document.createElement('button');
-      b.style.background = hex; b.dataset.hex = hex; b.title = nome; b.setAttribute('aria-label', `${nome} ${hex}`);
-      b.onclick = () => colora(rgb(b.dataset.hex));
-      foglio.append(b);
-    });
-    fila.append(foglio);
+  TUTTI.forEach(hex => {
+    const b = document.createElement('button');
+    b.style.background = hex; b.setAttribute('aria-label', 'Colore ' + hex);
+    b.onclick = () => colora(rgb(hex));
+    q('.colori').append(b);
   });
-  const foglioAttuale = () => Math.round(fila.scrollLeft / (fila.clientWidth || 1));
-  const titolo = () => q('.tavolozza').textContent = `${fogli[foglioAttuale()][0]} · ${foglioAttuale() + 1}/${fogli.length}`;
-  const vai = passo => fila.scrollTo({ left: (foglioAttuale() + passo + fogli.length) % fogli.length * fila.clientWidth, behavior: 'smooth' });
-  fila.onscroll = titolo; titolo();
-  q('.prima').onclick = () => vai(-1);
-  q('.dopo').onclick = () => vai(1);
 
   if (luce.credenziali) { q('.impostazioni').hidden = false; q('.impostazioni').onclick = apriRete; }
   $('#luci').append(el);
@@ -454,12 +449,25 @@ const PALETTE = [
   ['Ametista', '#3c0096', '#8c32ff', '#ff50dc']
 ];
 
+// I colori delle combinazioni, uno per tonalità (quelli quasi uguali sui led non si distinguono)
+const TUTTI = [
+  '#ffffff', '#ffb46b',                       // bianco, bianco caldo
+  '#ff2d20', '#ff5a00', '#ff9500', '#ffd500', // rosso, arancio, ambra, giallo
+  '#96ff32', '#14c840', '#00ff85', '#00ffe1', // lime, verde, menta, acqua
+  '#00b4ff', '#0a5cff', '#5a2cff', '#a028ff', // azzurro, blu, indaco, viola
+  '#ff1ab4', '#ff5082'                        // magenta, rosa
+];
+
 const salvato = (chiave, base) => localStorage.getItem(chiave) || base;
 let effetto = Math.max(0, EFFETTI.findIndex(e => e[0] === salvato('animNome', 'Onda')));
 let palette = PALETTE.findIndex(x => x[0] === salvato('animTinte', 'Boreale'));
 if (palette < 0) palette = PALETTE.length; // i tuoi colori
 let miei = [salvato('animColore1', '#ff1a8c'), salvato('animColore2', '#00e0c6'), salvato('animColore3', '#5a2cff')];
 let corsa = 0, attiva = false, schermo = null;
+let bersaglio = Number(salvato('animDove', -1)); // -1 entrambi, 0 scrivania, 1 soffitto
+const coinvolta = i => bersaglio < 0 || bersaglio === i;
+// Ferma l'animazione solo se si tocca un led che la sta eseguendo
+const interrompi = ctl => { if (coinvolta(luci.indexOf(ctl))) ferma(); };
 
 const luci = [hue, mesh].map(crea);
 const pallini = document.querySelectorAll('.pallino');
@@ -480,14 +488,18 @@ async function anima(id) {
     const periodo = 20 * 0.1 ** (($('#velocita').value - 1) / 9); // da 20 a 2 secondi
     f += (ora - prima) / 1000 / periodo; prima = ora;
     const scene = EFFETTI[effetto][1]({ p: f * 2, col: colori(), L: Number($('#intensita').value) });
-    scene.forEach(({ c, l }, i) => {
-      pallini[i].style.setProperty('--c', `rgb(${c})`);
-      pallini[i].style.setProperty('--o', .25 + .75 * l / 100);
+    // Con un led solo si usa la prima traccia dell'effetto
+    const traccia = i => coinvolta(i) ? scene[bersaglio < 0 ? i : 0] : null;
+    pallini.forEach((p, i) => {
+      const t = traccia(i);
+      if (!t) return;
+      p.style.setProperty('--c', `rgb(${t.c})`);
+      p.style.setProperty('--o', .25 + .75 * t.l / 100);
     });
     await Promise.all(luci.map((x, i) => {
-      if (!x.pronta) return;
+      if (!x.pronta || !traccia(i)) return;
       if (!x.accesa) { x.mostra(true); x.manda('accendi', true); }
-      return x.manda('scena', scene[i]);
+      return x.manda('scena', traccia(i));
     }));
     await attesa(Math.max(0, 220 - (performance.now() - ora)));
   }
@@ -500,13 +512,19 @@ async function avvia() {
   try { schermo = await navigator.wakeLock?.request('screen'); } catch { /* non disponibile */ }
 }
 
+// Il led torna alla scelta manuale
+function rilascia(i) {
+  pallini[i].style.removeProperty('--c'); pallini[i].style.removeProperty('--o');
+  const x = luci[i];
+  if (x.pronta) x.manda('scena', { c: x.colore, l: x.livello });
+}
+
 function ferma() {
   if (!attiva) return;
   attiva = false; corsa++;
   $('#avvia').textContent = 'Avvia'; $('#avvia').classList.remove('attiva');
-  pallini.forEach(p => { p.style.removeProperty('--c'); p.style.removeProperty('--o'); });
+  luci.forEach((x, i) => coinvolta(i) && rilascia(i));
   schermo?.release(); schermo = null;
-  luci.forEach(x => x.pronta && x.manda('scena', { c: x.colore, l: x.livello }));
 }
 
 function scegli(bottoni, indice) {
@@ -514,6 +532,22 @@ function scegli(bottoni, indice) {
   $('#palette').classList.toggle('spento-colore', !!EFFETTI[effetto][2]);
 }
 const bottoniEffetti = () => [...document.querySelectorAll('#effetti button')];
+
+['Entrambi', ...luci.map(x => x.luce.nome)].forEach((nome, n) => {
+  const b = document.createElement('button');
+  b.className = 'scelta'; b.textContent = nome;
+  b.onclick = () => {
+    const prima = [0, 1].filter(coinvolta);
+    bersaglio = n - 1; localStorage.setItem('animDove', bersaglio);
+    if (attiva) prima.filter(i => !coinvolta(i)).forEach(rilascia);
+    scegliDove();
+  };
+  $('#bersaglio').append(b);
+});
+function scegliDove() {
+  [...$('#bersaglio').children].forEach((b, n) => b.setAttribute('aria-pressed', n - 1 === bersaglio));
+}
+scegliDove();
 
 EFFETTI.forEach(([nome], i) => {
   const b = document.createElement('button');
@@ -540,7 +574,6 @@ miei.forEach((hex, i) => {
   c.type = 'color'; c.value = hex; c.setAttribute('aria-label', 'Tuo colore ' + (i + 1));
   c.oninput = () => {
     miei[i] = c.value;
-    document.querySelectorAll('.foglio:last-child').forEach(f => { f.children[i].style.background = f.children[i].dataset.hex = c.value; });
     localStorage.setItem('animColore' + (i + 1), c.value); scegliPalette(PALETTE.length); };
   tuoi.append(c);
 });
@@ -551,6 +584,10 @@ scegli(bottoniEffetti(), effetto);
 scegli([...$('#palette').children], palette);
 aggiornaNota();
 $('#avvia').onclick = () => attiva ? ferma() : avvia();
+
+async function riprendiTutte() { for (const x of luci) await x.riprendi(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) riprendiTutte(); });
+riprendiTutte();
 </script>
 </body>
 </html>
